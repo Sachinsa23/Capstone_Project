@@ -13,6 +13,24 @@ python -m uvicorn app.main:app --reload
 
 API documentation is available at `http://127.0.0.1:8000/docs`.
 
+## Sign in
+
+Create a local dashboard account before signing in:
+
+```bash
+python scripts/create_user.py
+```
+
+Enter a username and password when prompted. This account is independent of the
+Django admin account. Credentials are stored as password hashes in the local
+SQLite database, which is not committed to Git. Device, alert, and analytics API
+routes require a login session. Unsafe API requests also require the
+`X-NetPulse-Request: 1` header.
+
+The default setup is for local development only. It has no login rate limiting;
+do not expose it to untrusted networks. For HTTPS deployments, set
+`NETPULSE_SECURE_COOKIE=1` and use proper deployment security controls.
+
 `GET /devices` accepts `status`, `device_type`, case-insensitive name `search`,
 `limit` (1-100), and `offset` (0 or greater). Results are sorted by device ID.
 Without pagination parameters all matches are returned; an offset without a

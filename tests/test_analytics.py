@@ -8,6 +8,7 @@ from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.db.database import Base, get_session
+from app.auth import require_auth
 from app.db.models import AlertRow
 from app.main import create_app
 from scripts.seed_demo_alerts import cleanup_demo_alerts, seed_demo_alerts
@@ -41,6 +42,7 @@ def analytics_client(
 
     app = create_app(database_engine=engine)
     app.dependency_overrides[get_session] = override_get_session
+    app.dependency_overrides[require_auth] = lambda: "test-user"
     try:
         with TestClient(app) as client:
             yield client, session_factory

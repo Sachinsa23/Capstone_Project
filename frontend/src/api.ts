@@ -47,19 +47,51 @@ export type DeviceAnalytics = {
   latest_alerts: LatestDeviceAlert[]
 }
 
+function checkSession(response: Response): Response {
+  if (response.status === 401) window.dispatchEvent(new Event('netpulse-session-expired'))
+  return response
+}
+
+export async function getSession(): Promise<string | null> {
+  const response = await fetch('/auth/session')
+  if (response.status === 401) return null
+  if (!response.ok) throw new Error('Unable to check your session.')
+  const result: { username: string } = await response.json()
+  return result.username
+}
+
+export async function login(username: string, password: string): Promise<string> {
+  const response = await fetch('/auth/login', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-NetPulse-Request': '1' },
+    body: JSON.stringify({ username, password }),
+  })
+  if (response.status === 401) throw new Error('Invalid username or password.')
+  if (!response.ok) throw new Error('Unable to sign in. Please try again.')
+  const result: { username: string } = await response.json()
+  return result.username
+}
+
+export async function logout(): Promise<void> {
+  const response = await fetch('/auth/logout', {
+    method: 'POST', headers: { 'X-NetPulse-Request': '1' },
+  })
+  if (!response.ok && response.status !== 401) throw new Error('Unable to sign out. Please try again.')
+}
+
 export async function listDevices(params: URLSearchParams, signal: AbortSignal): Promise<Device[]> {
   const query = params.toString()
-  const response = await fetch(`/devices${query ? `?${query}` : ''}`, { signal })
+  const response = checkSession(await fetch(`/devices${query ? `?${query}` : ''}`, { signal }))
   if (!response.ok) throw new Error('Unable to load devices')
   return response.json() as Promise<Device[]>
 }
 
 export async function registerDevice(device: DeviceCreate): Promise<Device> {
-  const response = await fetch('/devices', {
+  const response = checkSession(await fetch('/devices', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', 'X-NetPulse-Request': '1' },
     body: JSON.stringify(device),
-  })
+  }))
   if (!response.ok) {
     const body: { detail?: string | { msg?: string }[] } = await response.json().catch(() => ({}))
     const detail = typeof body.detail === 'string'
@@ -71,7 +103,7 @@ export async function registerDevice(device: DeviceCreate): Promise<Device> {
 }
 
 export async function getDeviceAnalytics(signal: AbortSignal): Promise<DeviceAnalytics> {
-  const response = await fetch('/analytics/devices', { signal })
+  const response = checkSession(await fetch('/analytics/devices', { signal }))
   if (!response.ok) throw new Error('Unable to load device analytics')
   return response.json() as Promise<DeviceAnalytics>
 }

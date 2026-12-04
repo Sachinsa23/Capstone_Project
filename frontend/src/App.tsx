@@ -1,12 +1,12 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 import { Activity, Bell, ChartNoAxesColumnIncreasing, CircleAlert, Database, Plus, RefreshCw, Search, Server, Wifi, WifiOff } from 'lucide-react'
 import DeviceForm from './DeviceForm'
-import { getDeviceAnalytics, listDevices, type Device, type DeviceAnalytics, type DeviceStatus, type DeviceType } from './api'
+import { getDeviceAnalytics, getSession, listDevices, login, logout, type Device, type DeviceAnalytics, type DeviceStatus, type DeviceType } from './api'
 import './App.css'
 
 type LoadState = 'loading' | 'ready' | 'error'
 
-function App() {
+function Dashboard({ username, onSignedOut }: { username: string, onSignedOut: () => void }) {
   const [devices, setDevices] = useState<Device[]>([])
   const [inventory, setInventory] = useState<Device[]>([])
   const [analytics, setAnalytics] = useState<DeviceAnalytics | null>(null)
@@ -82,7 +82,7 @@ function App() {
     <div className="app-shell">
       <header className="topbar">
         <div className="brand"><span className="brand-icon"><Activity size={21} /></span><span>NetPulse</span></div>
-        <span className="topbar-label">NETWORK OPERATIONS</span>
+        <div className="account-actions"><span>{username}</span><button className="refresh-button" type="button" onClick={async () => { try { await logout(); onSignedOut() } catch { setNotice('Unable to sign out. Please try again.') } }}>Sign out</button></div>
       </header>
       <main className="content">
         <div className="page-heading">
@@ -179,6 +179,57 @@ function App() {
         <footer><span>NETPULSE / DEVICE INVENTORY</span><span>Network operations</span></footer>
       </main>
       {formOpen && <DeviceForm onClose={() => setFormOpen(false)} onCreated={(name) => { setFormOpen(false); setNotice(`${name} was added successfully.`); setRefresh((value) => value + 1) }} />}
+    </div>
+  )
+}
+
+function App() {
+  const [username, setUsername] = useState<string | null>(null)
+  const [checking, setChecking] = useState(true)
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+
+  useEffect(() => {
+    let active = true
+    getSession().then((user) => { if (active) setUsername(user) }).catch(() => {
+      if (active) setError('Unable to reach the API. Refresh to try again.')
+    }).finally(() => { if (active) setChecking(false) })
+    const expired = () => { setUsername(null); setError('Your session has expired. Please sign in again.') }
+    window.addEventListener('netpulse-session-expired', expired)
+    return () => { active = false; window.removeEventListener('netpulse-session-expired', expired) }
+  }, [])
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const data = new FormData(event.currentTarget)
+    setBusy(true)
+    setError('')
+    try {
+      setUsername(await login(String(data.get('username') ?? ''), String(data.get('password') ?? '')))
+    } catch (reason) {
+      setError(reason instanceof TypeError ? 'Unable to reach the API. Please try again.' : reason instanceof Error ? reason.message : 'Unable to sign in.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  if (checking) return <div className="login-shell"><p role="status">Checking session...</p></div>
+  if (username) return <Dashboard username={username} onSignedOut={() => setUsername(null)} />
+  return (
+    <div className="login-shell">
+      <main className="login-card">
+        <div className="brand"><span className="brand-icon"><Activity size={21} /></span><span>NetPulse</span></div>
+        <h1>Sign in</h1>
+        <p className="subtitle">Access your device inventory.</p>
+        <form onSubmit={submit}>
+          <label htmlFor="login-username">Username</label>
+          <input id="login-username" name="username" autoComplete="username" required />
+          <label htmlFor="login-password">Password</label>
+          <input id="login-password" name="password" type="password" autoComplete="current-password" required />
+          {error && <p className="form-error" role="alert">{error}</p>}
+          <button className="primary-button" type="submit" disabled={busy}>{busy ? 'Signing in...' : 'Sign in'}</button>
+        </form>
+      </main>
     </div>
   )
 }

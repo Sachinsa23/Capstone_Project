@@ -8,6 +8,7 @@ export default defineConfig({
     proxy: {
       '/devices': 'http://127.0.0.1:8000',
       '/analytics': 'http://127.0.0.1:8000',
+      '/auth': 'http://127.0.0.1:8000',
     },
   },
 })

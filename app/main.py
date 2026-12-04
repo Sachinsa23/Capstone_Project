@@ -4,13 +4,14 @@ from re import fullmatch
 import time
 from uuid import UUID, uuid4
 
-from fastapi import FastAPI, Request
+from fastapi import Depends, FastAPI, Request
 from fastapi.responses import JSONResponse, PlainTextResponse
 import structlog
 
 from app.db.database import Base, Engine, engine
 from app.logging_config import configure_logging
 import app.db.models
+from app.auth import require_auth, router as auth_router
 from app.routes.analytics import router as analytics_router
 from app.routes.alerts import router as alerts_router
 from app.routes.devices import router as devices_router
@@ -41,6 +42,7 @@ def create_app(database_engine: Engine = engine) -> FastAPI:
         yield
 
     app = FastAPI(title="Device API", version="1.0.0", lifespan=app_lifespan)
+    app.state.database_engine = database_engine
 
     @app.middleware("http")
     async def request_id_middleware(request: Request, call_next):
@@ -119,9 +121,10 @@ def create_app(database_engine: Engine = engine) -> FastAPI:
             headers={"X-Request-ID": request.state.request_id},
         )
 
-    app.include_router(analytics_router)
-    app.include_router(devices_router)
-    app.include_router(alerts_router)
+    app.include_router(auth_router)
+    app.include_router(analytics_router, dependencies=[Depends(require_auth)])
+    app.include_router(devices_router, dependencies=[Depends(require_auth)])
+    app.include_router(alerts_router, dependencies=[Depends(require_auth)])
     app.include_router(health_router)
     return app
 

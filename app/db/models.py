@@ -24,3 +24,18 @@ class AlertRow(Base):
     device_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
     message: Mapped[str] = mapped_column(String, nullable=False)
     timestamp: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
+class UserRow(Base):
+    __tablename__ = "users"
+
+    username: Mapped[str] = mapped_column(String(150), primary_key=True)
+    password_hash: Mapped[str] = mapped_column(String, nullable=False)
+
+
+class LoginSessionRow(Base):
+    __tablename__ = "login_sessions"
+
+    token_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    username: Mapped[str] = mapped_column(String(150), nullable=False)
+    expires_at: Mapped[int] = mapped_column(Integer, nullable=False)
