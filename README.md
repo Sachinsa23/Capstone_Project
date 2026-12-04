@@ -91,3 +91,7 @@ FastAPI and Uvicorn serve the API through ASGI. Persistence currently uses synch
 ```bash
 python -m pytest -q
 ```
+
+## Author
+
+Sachin Saini
