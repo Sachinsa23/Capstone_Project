@@ -3,6 +3,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Query, status
 import structlog
 
+from app.auth import require_admin
 from app.dependencies import get_device_service
 from app.models import (
     DeviceCreate,
@@ -24,6 +25,7 @@ logger = structlog.get_logger(__name__)
     response_model=DeviceResponse,
     status_code=status.HTTP_201_CREATED,
     responses={409: {"description": "The device already exists."}},
+    dependencies=[Depends(require_admin)],
 )
 def create_device(
     payload: DeviceCreate,
@@ -77,6 +79,7 @@ def get_device(
     "/{device_id}/status",
     response_model=DeviceResponse,
     responses={404: {"description": "Device not found."}},
+    dependencies=[Depends(require_admin)],
 )
 def update_device_status(
     device_id: UUID,

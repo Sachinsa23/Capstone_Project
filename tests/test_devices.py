@@ -10,7 +10,9 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.db.database import Base, get_session
-from app.auth import require_auth
+from app.auth import get_current_user
+from app.schemas import UserResponse
+from datetime import datetime, timezone
 from app.events import DeviceCreated, EventBus
 from app.logging_config import configure_logging
 from app.main import create_app
@@ -44,7 +46,9 @@ def client(tmp_path) -> Generator[TestClient, None, None]:
 
     app = create_app(database_engine=test_engine)
     app.dependency_overrides[get_session] = override_get_session
-    app.dependency_overrides[require_auth] = lambda: "test-user"
+    app.dependency_overrides[get_current_user] = lambda: UserResponse(
+        username="test-user", role="admin", is_active=True, created_at=datetime.now(timezone.utc)
+    )
     try:
         with TestClient(app, raise_server_exceptions=False) as test_client:
             yield test_client

@@ -5,13 +5,19 @@ import time
 from uuid import UUID, uuid4
 
 from fastapi import Depends, FastAPI, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.exception_handlers import request_validation_exception_handler
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, PlainTextResponse
 import structlog
 
 from app.db.database import Base, Engine, engine
+from app.db.migrations import migrate_legacy_users
 from app.logging_config import configure_logging
 import app.db.models
-from app.auth import require_auth, router as auth_router
+from app.auth import get_current_user
+from app.config import CORS_ORIGINS
+from app.routes.auth import router as auth_router
 from app.routes.analytics import router as analytics_router
 from app.routes.alerts import router as alerts_router
 from app.routes.devices import router as devices_router
@@ -38,11 +44,18 @@ def create_app(database_engine: Engine = engine) -> FastAPI:
     @asynccontextmanager
     async def app_lifespan(_: FastAPI) -> AsyncIterator[None]:
         configure_logging()
+        migrate_legacy_users(database_engine)
         Base.metadata.create_all(bind=database_engine)
         yield
 
     app = FastAPI(title="Device API", version="1.0.0", lifespan=app_lifespan)
     app.state.database_engine = database_engine
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=CORS_ORIGINS,
+        allow_methods=["GET", "POST", "PATCH"],
+        allow_headers=["Authorization", "Content-Type", "X-Request-ID"],
+    )
 
     @app.middleware("http")
     async def request_id_middleware(request: Request, call_next):
@@ -61,6 +74,9 @@ def create_app(database_engine: Engine = engine) -> FastAPI:
             response = await call_next(request)
             status_code = response.status_code
             response.headers["X-Request-ID"] = request_id
+            response.headers["X-Content-Type-Options"] = "nosniff"
+            response.headers["X-Frame-Options"] = "DENY"
+            response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
             return response
         except Exception as error:
             logger.exception(
@@ -121,10 +137,16 @@ def create_app(database_engine: Engine = engine) -> FastAPI:
             headers={"X-Request-ID": request.state.request_id},
         )
 
+    @app.exception_handler(RequestValidationError)
+    async def validation_error_handler(request: Request, error: RequestValidationError):
+        if request.url.path == "/auth/login":
+            return JSONResponse(status_code=422, content={"detail": "Invalid login request"})
+        return await request_validation_exception_handler(request, error)
+
     app.include_router(auth_router)
-    app.include_router(analytics_router, dependencies=[Depends(require_auth)])
-    app.include_router(devices_router, dependencies=[Depends(require_auth)])
-    app.include_router(alerts_router, dependencies=[Depends(require_auth)])
+    app.include_router(analytics_router, dependencies=[Depends(get_current_user)])
+    app.include_router(devices_router, dependencies=[Depends(get_current_user)])
+    app.include_router(alerts_router, dependencies=[Depends(get_current_user)])
     app.include_router(health_router)
     return app
 

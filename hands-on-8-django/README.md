@@ -1,5 +1,7 @@
 # NetPulse Django
 
+**Author: Sachin Saini**
+
 An independent Django implementation of the NetPulse device-monitoring scenario. This subproject has its own virtual environment, migrations, and `db.sqlite3`; it does not use the FastAPI/React application or its `netpulse.db`.
 
 ## Project and app
@@ -60,6 +62,10 @@ Run `python manage.py seed_devices` to add 15 predefined devices using `get_or_c
 - `/admin/`: Django Admin CRUD. The dashboard's Add Device links to the reversed Admin add route.
 
 Evidence screenshots and command results are in `submission-evidence/`; see `submission-evidence/hands-on-8-report.md`. The Admin login and Add Device authentication redirect are captured. Creating a superuser is an interactive local step; after `python manage.py createsuperuser`, sign in to see the Device changelist and CRUD controls. Do not share or commit those credentials.
+
+![Django dashboard](submission-evidence/01-dashboard-seeded.png)
+
+![Django admin sign-in](submission-evidence/03-admin-login.png)
 
 ## Tests
 

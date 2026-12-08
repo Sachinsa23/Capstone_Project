@@ -28,6 +28,14 @@ class DeviceCreate(BaseModel):
     ip_address: str
     status: DeviceStatus = "online"
 
+    @field_validator("name")
+    @classmethod
+    def validate_name(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("name must not be blank")
+        return value
+
     @field_validator("ip_address")
     @classmethod
     def validate_ipv4(cls, value: str) -> str:

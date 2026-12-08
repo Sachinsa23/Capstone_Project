@@ -1,12 +1,14 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useState } from 'react'
 import { Activity, Bell, ChartNoAxesColumnIncreasing, CircleAlert, Database, Plus, RefreshCw, Search, Server, Wifi, WifiOff } from 'lucide-react'
 import DeviceForm from './DeviceForm'
-import { getDeviceAnalytics, getSession, listDevices, login, logout, type Device, type DeviceAnalytics, type DeviceStatus, type DeviceType } from './api'
+import { getDeviceAnalytics, listDevices, updateDeviceStatus, type Device, type DeviceAnalytics, type DeviceStatus, type DeviceType, type UserProfile } from './api'
+import { useAuth } from './auth'
+import LoginPage from './LoginPage'
 import './App.css'
 
 type LoadState = 'loading' | 'ready' | 'error'
 
-function Dashboard({ username, onSignedOut }: { username: string, onSignedOut: () => void }) {
+function Dashboard({ token, user, onSignedOut }: { token: string, user: UserProfile, onSignedOut: () => void }) {
   const [devices, setDevices] = useState<Device[]>([])
   const [inventory, setInventory] = useState<Device[]>([])
   const [analytics, setAnalytics] = useState<DeviceAnalytics | null>(null)
@@ -16,6 +18,8 @@ function Dashboard({ username, onSignedOut }: { username: string, onSignedOut: (
   const [refresh, setRefresh] = useState(0)
   const [formOpen, setFormOpen] = useState(false)
   const [notice, setNotice] = useState('')
+  const [actionError, setActionError] = useState('')
+  const [updating, setUpdating] = useState<string | null>(null)
   const [search, setSearch] = useState('')
   const [status, setStatus] = useState<DeviceStatus | ''>('')
   const [deviceType, setDeviceType] = useState<DeviceType | ''>('')
@@ -26,7 +30,7 @@ function Dashboard({ username, onSignedOut }: { username: string, onSignedOut: (
     async function loadInventory() {
       setSummaryState('loading')
       try {
-        setInventory(await listDevices(new URLSearchParams(), controller.signal))
+        setInventory(await listDevices(token, new URLSearchParams(), controller.signal))
         setSummaryState('ready')
       } catch {
         if (!controller.signal.aborted) setSummaryState('error')
@@ -34,14 +38,14 @@ function Dashboard({ username, onSignedOut }: { username: string, onSignedOut: (
     }
     void loadInventory()
     return () => controller.abort()
-  }, [refresh])
+  }, [refresh, token])
 
   useEffect(() => {
     const controller = new AbortController()
     async function loadAnalytics() {
       setAnalyticsState('loading')
       try {
-        setAnalytics(await getDeviceAnalytics(controller.signal))
+        setAnalytics(await getDeviceAnalytics(token, controller.signal))
         setAnalyticsState('ready')
       } catch {
         if (!controller.signal.aborted) setAnalyticsState('error')
@@ -49,7 +53,7 @@ function Dashboard({ username, onSignedOut }: { username: string, onSignedOut: (
     }
     void loadAnalytics()
     return () => controller.abort()
-  }, [refresh])
+  }, [refresh, token])
 
   useEffect(() => {
     const controller = new AbortController()
@@ -60,7 +64,7 @@ function Dashboard({ username, onSignedOut }: { username: string, onSignedOut: (
         if (search) params.set('search', search)
         if (status) params.set('status', status)
         if (deviceType) params.set('device_type', deviceType)
-        setDevices(await listDevices(params, controller.signal))
+        setDevices(await listDevices(token, params, controller.signal))
         setState('ready')
       } catch {
         if (!controller.signal.aborted) setState('error')
@@ -68,7 +72,20 @@ function Dashboard({ username, onSignedOut }: { username: string, onSignedOut: (
     }
     void loadDevices()
     return () => controller.abort()
-  }, [refresh, search, status, deviceType])
+  }, [refresh, search, status, deviceType, token])
+
+  async function changeStatus(device: Device) {
+    setActionError('')
+    setUpdating(device.device_id)
+    try {
+      await updateDeviceStatus(token, device.device_id, device.status === 'online' ? 'offline' : 'online')
+      setRefresh((value) => value + 1)
+    } catch (reason) {
+      setActionError(reason instanceof Error ? reason.message : 'Unable to update device.')
+    } finally {
+      setUpdating(null)
+    }
+  }
 
   const online = inventory.filter((device) => device.status === 'online').length
   const offline = inventory.filter((device) => device.status === 'offline').length
@@ -82,15 +99,16 @@ function Dashboard({ username, onSignedOut }: { username: string, onSignedOut: (
     <div className="app-shell">
       <header className="topbar">
         <div className="brand"><span className="brand-icon"><Activity size={21} /></span><span>NetPulse</span></div>
-        <div className="account-actions"><span>{username}</span><button className="refresh-button" type="button" onClick={async () => { try { await logout(); onSignedOut() } catch { setNotice('Unable to sign out. Please try again.') } }}>Sign out</button></div>
+        <div className="account-actions"><span>{user.username} · {user.role}</span><button className="refresh-button" type="button" onClick={onSignedOut}>Sign out</button></div>
       </header>
       <main className="content">
         <div className="page-heading">
           <div><p className="eyebrow">OVERVIEW <span>/</span> DEVICES</p><h1>Device inventory</h1><p className="subtitle">Your network, at a glance.</p></div>
-          <div className="heading-actions"><button className="refresh-button" type="button" onClick={() => setRefresh((value) => value + 1)} disabled={state === 'loading'}><RefreshCw size={16} /> Refresh</button><button className="primary-button" type="button" onClick={() => { setNotice(''); setFormOpen(true) }}><Plus size={16} /> Add Device</button></div>
+          <div className="heading-actions"><button className="refresh-button" type="button" onClick={() => setRefresh((value) => value + 1)} disabled={state === 'loading'}><RefreshCw size={16} /> Refresh</button>{user.role === 'admin' && <button className="primary-button" type="button" onClick={() => { setNotice(''); setFormOpen(true) }}><Plus size={16} /> Add Device</button>}</div>
         </div>
 
         {notice && <p className="success-message" role="status">{notice}</p>}
+        {actionError && <p className="form-error" role="alert">{actionError}</p>}
 
         <section className="metrics" aria-label="Device summary">
           {counts.map(({ label, value, icon: Icon, tone }) => (
@@ -171,67 +189,21 @@ function Dashboard({ username, onSignedOut }: { username: string, onSignedOut: (
           {state === 'error' && <div className="state-message error" role="alert"><CircleAlert size={20} /><span>Unable to load devices. Check that the API is running, then refresh.</span></div>}
           {state === 'ready' && devices.length === 0 && <div className="state-message"><Server size={22} /><span>{hasFilters ? 'No devices match your filters.' : 'No devices found.'}</span></div>}
           {state === 'ready' && devices.length > 0 && (
-            <div className="table-scroll"><table><thead><tr><th scope="col">Device name</th><th scope="col">Type</th><th scope="col">IP address</th><th scope="col">Status</th><th scope="col">Device ID</th></tr></thead><tbody>
-              {devices.map((device) => <tr key={device.device_id}><td><span className="device-name"><span className="device-icon"><Server size={16} /></span>{device.name}</span></td><td className="type">{device.device_type}</td><td className="mono">{device.ip_address}</td><td><span className={`status ${device.status}`}><span aria-hidden="true" />{device.status}</span></td><td className="mono device-id">{device.device_id}</td></tr>)}
+            <div className="table-scroll"><table><thead><tr><th scope="col">Device name</th><th scope="col">Type</th><th scope="col">IP address</th><th scope="col">Status</th><th scope="col">Device ID</th>{user.role === 'admin' && <th scope="col">Action</th>}</tr></thead><tbody>
+              {devices.map((device) => <tr key={device.device_id}><td><span className="device-name"><span className="device-icon"><Server size={16} /></span>{device.name}</span></td><td className="type">{device.device_type}</td><td className="mono">{device.ip_address}</td><td><span className={`status ${device.status}`}><span aria-hidden="true" />{device.status}</span></td><td className="mono device-id">{device.device_id}</td>{user.role === 'admin' && <td><button className="refresh-button" type="button" disabled={updating !== null} onClick={() => void changeStatus(device)} aria-label={`Set ${device.name} ${device.status === 'online' ? 'offline' : 'online'}`}>{device.status === 'online' ? 'Set offline' : 'Set online'}</button></td>}</tr>)}
             </tbody></table></div>
           )}
         </section>
         <footer><span>NETPULSE / DEVICE INVENTORY</span><span>Network operations</span></footer>
       </main>
-      {formOpen && <DeviceForm onClose={() => setFormOpen(false)} onCreated={(name) => { setFormOpen(false); setNotice(`${name} was added successfully.`); setRefresh((value) => value + 1) }} />}
+      {formOpen && <DeviceForm token={token} onClose={() => setFormOpen(false)} onCreated={(name) => { setFormOpen(false); setNotice(`${name} was added successfully.`); setRefresh((value) => value + 1) }} />}
     </div>
   )
 }
 
 function App() {
-  const [username, setUsername] = useState<string | null>(null)
-  const [checking, setChecking] = useState(true)
-  const [error, setError] = useState('')
-  const [busy, setBusy] = useState(false)
-
-  useEffect(() => {
-    let active = true
-    getSession().then((user) => { if (active) setUsername(user) }).catch(() => {
-      if (active) setError('Unable to reach the API. Refresh to try again.')
-    }).finally(() => { if (active) setChecking(false) })
-    const expired = () => { setUsername(null); setError('Your session has expired. Please sign in again.') }
-    window.addEventListener('netpulse-session-expired', expired)
-    return () => { active = false; window.removeEventListener('netpulse-session-expired', expired) }
-  }, [])
-
-  async function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    const data = new FormData(event.currentTarget)
-    setBusy(true)
-    setError('')
-    try {
-      setUsername(await login(String(data.get('username') ?? ''), String(data.get('password') ?? '')))
-    } catch (reason) {
-      setError(reason instanceof TypeError ? 'Unable to reach the API. Please try again.' : reason instanceof Error ? reason.message : 'Unable to sign in.')
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  if (checking) return <div className="login-shell"><p role="status">Checking session...</p></div>
-  if (username) return <Dashboard username={username} onSignedOut={() => setUsername(null)} />
-  return (
-    <div className="login-shell">
-      <main className="login-card">
-        <div className="brand"><span className="brand-icon"><Activity size={21} /></span><span>NetPulse</span></div>
-        <h1>Sign in</h1>
-        <p className="subtitle">Access your device inventory.</p>
-        <form onSubmit={submit}>
-          <label htmlFor="login-username">Username</label>
-          <input id="login-username" name="username" autoComplete="username" required />
-          <label htmlFor="login-password">Password</label>
-          <input id="login-password" name="password" type="password" autoComplete="current-password" required />
-          {error && <p className="form-error" role="alert">{error}</p>}
-          <button className="primary-button" type="submit" disabled={busy}>{busy ? 'Signing in...' : 'Sign in'}</button>
-        </form>
-      </main>
-    </div>
-  )
+  const { auth, signOut } = useAuth()
+  return auth ? <Dashboard key={auth.token} token={auth.token} user={auth.user} onSignedOut={signOut} /> : <LoginPage />
 }
 
 export default App

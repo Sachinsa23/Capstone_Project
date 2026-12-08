@@ -1,6 +1,8 @@
- is showing failed to load page# Device API
+# NetPulse Device Inventory
 
-A small FastAPI modular monolith with route, service, repository, and event responsibilities. Device records and alerts are stored in SQLite at `netpulse.db` and persist across server restarts.
+A FastAPI and React device inventory with role-based access and SQLite persistence.
+
+**Author: Sachin Saini**
 
 ## Run NetPulse
 
@@ -13,23 +15,49 @@ python -m uvicorn app.main:app --reload
 
 API documentation is available at `http://127.0.0.1:8000/docs`.
 
-## Sign in
+## Accounts and security
 
-Create a local dashboard account before signing in:
+Create local demo accounts by copying `.env.example` to `.env` and setting
+`DEMO_ADMIN_PASSWORD` and `DEMO_VIEWER_PASSWORD` privately in that file. Each
+password must contain 12-1024 characters. Never commit or share the file.
+Then run from the project root:
 
 ```bash
-python scripts/create_user.py
+python -m scripts.seed_users
 ```
 
-Enter a username and password when prompted. This account is independent of the
-Django admin account. Credentials are stored as password hashes in the local
-SQLite database, which is not committed to Git. Device, alert, and analytics API
-routes require a login session. Unsafe API requests also require the
-`X-NetPulse-Request: 1` header.
+Sign in as `admin` or `viewer` with the password you set for that account.
+Seeding is repeatable and skips existing usernames without changing their
+passwords or roles. To create another account interactively instead, run
+`python scripts/create_user.py`. These accounts are independent of Django.
 
-The default setup is for local development only. It has no login rate limiting;
-do not expose it to untrusted networks. For HTTPS deployments, set
-`NETPULSE_SECURE_COOKIE=1` and use proper deployment security controls.
+Passwords are stored as Argon2 hashes, not plaintext. A successful login returns
+an HS256-signed JWT valid for 30 minutes. The browser keeps it in memory only:
+signing out or refreshing requires another login. Signing out clears the
+browser's token but does not revoke a copied token before it expires.
+The backend checks the user's current active status and role on each request.
+Existing local accounts are migrated without changing their hashes and retain
+admin access; back up `netpulse.db` before upgrading.
+
+The signing key can be set via `JWT_SECRET_KEY` (at least 32 characters) in
+`.env`. If absent, the application creates a random local key in the ignored
+`.netpulse-jwt-secret` file. Keep this key private and stable across restarts;
+changing it invalidates issued tokens. Do not copy it into Git.
+
+| Route | Access |
+| --- | --- |
+| `GET /health`, `POST /auth/login`, local API docs | Public |
+| `GET /auth/me`, `/devices`, `/devices/summary`, `/devices/{id}`, `/devices/{id}/probe`, `/alerts`, `/analytics/devices` | Admin or viewer |
+| `POST /devices`, `PATCH /devices/{id}/status` | Admin only |
+
+Requests without valid credentials receive 401; viewer writes receive 403.
+The probe is simulated and read-only.
+
+This is a local-development lab, not a production security deployment. Local
+HTTP is unencrypted; there is no MFA, refresh token, token revocation, password
+reset, or production login rate limiting. Use HTTPS, managed secrets and
+additional security controls before deployment. See
+[SECURITY_ASSESSMENT.md](SECURITY_ASSESSMENT.md).
 
 `GET /devices` accepts `status`, `device_type`, case-insensitive name `search`,
 `limit` (1-100), and `offset` (0 or greater). Results are sorted by device ID.
@@ -52,9 +80,19 @@ npm run build
 npm run dev
 ```
 
-Open the Vite URL printed in the terminal. The development server proxies
-`/devices` and `/analytics` to FastAPI; the dashboard reads the current SQLite
-inventory and analytics.
+Open the Vite URL printed in the terminal. The development server proxies `/auth`, `/devices`, and `/analytics` to
+FastAPI on port 8000; the dashboard reads the current SQLite inventory and
+analytics. CORS permits localhost and 127.0.0.1 on ports 5173 and 5174.
+
+### Screenshots
+
+The admin and viewer examples use an isolated copy of the demo inventory.
+
+![NetPulse login](submission-evidence/25-hands-on-9-login.png)
+
+![Admin dashboard](submission-evidence/26-hands-on-9-admin.png)
+
+![Viewer read-only dashboard](submission-evidence/27-hands-on-9-viewer.png)
 
 ## Advanced Analytics
 
@@ -110,6 +148,7 @@ FastAPI and Uvicorn serve the API through ASGI. Persistence currently uses synch
 python -m pytest -q
 ```
 
-## Author
+## Django project
 
-Sachin Saini
+The independent [Hands-on 8 Django project](hands-on-8-django/README.md) has its
+own database, accounts, and setup.

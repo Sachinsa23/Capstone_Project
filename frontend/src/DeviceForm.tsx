@@ -3,6 +3,7 @@ import { X } from 'lucide-react'
 import { registerDevice, type DeviceType } from './api'
 
 type Props = {
+  token: string
   onClose: () => void
   onCreated: (name: string) => void
 }
@@ -12,7 +13,7 @@ function validIPv4(address: string): boolean {
   return parts.length === 4 && parts.every((part) => /^(0|[1-9]\d{0,2})$/.test(part) && Number(part) <= 255)
 }
 
-export default function DeviceForm({ onClose, onCreated }: Props) {
+export default function DeviceForm({ token, onClose, onCreated }: Props) {
   const dialog = useRef<HTMLDialogElement>(null)
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState('')
@@ -39,7 +40,7 @@ export default function DeviceForm({ onClose, onCreated }: Props) {
     setError('')
     setSubmitting(true)
     try {
-      await registerDevice({ name, device_type: data.get('device_type') as DeviceType, ip_address: ipAddress })
+      await registerDevice(token, { name, device_type: data.get('device_type') as DeviceType, ip_address: ipAddress })
       onCreated(name)
     } catch (reason) {
       setError(reason instanceof TypeError ? 'Unable to reach the API. Please try again.' : reason instanceof Error ? reason.message : 'Unable to register device.')
